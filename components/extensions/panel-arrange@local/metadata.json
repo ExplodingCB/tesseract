@@ -1,0 +1,7 @@
+{
+  "uuid": "panel-arrange@local",
+  "name": "Panel Arrange",
+  "description": "Reorder top bar items by dragging them (press-and-hold, or Super+drag) and remember the order",
+  "shell-version": ["50", "51"],
+  "settings-schema": "org.gnome.shell.extensions.panel-arrange"
+}

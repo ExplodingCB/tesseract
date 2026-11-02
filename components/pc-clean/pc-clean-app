@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""PC Clean: a small GTK4/libadwaita front end for the pc-clean engine."""
+import json
+import os
+import sys
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+
+APP_ID = "dev.explodingcb.PcClean"
+ENGINE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pc-clean")
+
+
+def human(n):
+    for u in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or u == "TB":
+            return f"{n:.0f} {u}" if u in ("B", "KB") else f"{n:.1f} {u}"
+        n /= 1024
+
+
+def run_engine(args, callback):
+    """Run the engine without blocking the UI. callback(ok, stdout_text)."""
+    try:
+        proc = Gio.Subprocess.new(
+            [ENGINE, *args],
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
+        )
+    except GLib.Error as e:
+        callback(False, str(e))
+        return
+
+    def done(p, res):
+        try:
+            _ok, out, err = p.communicate_utf8_finish(res)
+        except GLib.Error as e:
+            callback(False, str(e))
+            return
+        callback(p.get_exit_status() == 0, out or err or "")
+
+    proc.communicate_utf8_async(None, None, done)
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="PC Clean",
+                         default_width=560, default_height=720)
+        self.busy = 0
+        self.storage_rows = []   # (item, row, check)
+        self.startup_rows = []
+        self.has_baseline = True
+        self.any_new = False
+
+        # Header bar
+        header = Adw.HeaderBar()
+        self.refresh_btn = Gtk.Button(icon_name="view-refresh-symbolic",
+                                      tooltip_text="Refresh")
+        self.refresh_btn.connect("clicked", lambda *_: self.reload())
+        header.pack_end(self.refresh_btn)
+        self.spinner = Gtk.Spinner()
+        header.pack_start(self.spinner)
+
+        # Hero
+        self.total_label = Gtk.Label(label="Scanning…", css_classes=["title-1"])
+        self.clean_btn = Gtk.Button(label="Clean Up", halign=Gtk.Align.CENTER,
+                                    css_classes=["suggested-action", "pill"])
+        self.clean_btn.connect("clicked", self.on_clean)
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                       margin_top=12, margin_bottom=6)
+        hero.append(self.total_label)
+        hero.append(self.clean_btn)
+
+        # Groups
+        self.storage_group = Adw.PreferencesGroup(title="Storage")
+        self.startup_group = Adw.PreferencesGroup(title="Starts Automatically")
+        self.review_btn = Gtk.Button(label="Mark All as Reviewed",
+                                     valign=Gtk.Align.CENTER, visible=False)
+        self.review_btn.connect("clicked", self.on_review)
+        self.startup_group.set_header_suffix(self.review_btn)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
+                          margin_top=12, margin_bottom=24,
+                          margin_start=12, margin_end=12)
+        content.append(hero)
+        content.append(self.storage_group)
+        content.append(self.startup_group)
+        clamp = Adw.Clamp(maximum_size=600, child=content)
+        scroller = Gtk.ScrolledWindow(child=clamp, vexpand=True,
+                                      hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.scroller = scroller
+
+        self.toasts = Adw.ToastOverlay(child=scroller)
+        view = Adw.ToolbarView(content=self.toasts)
+        view.add_top_bar(header)
+        self.set_content(view)
+
+        self.reload()
+        # Rows added after the first paint can leave the view scrolled; start at the top.
+        GLib.timeout_add(600, self.scroll_top)
+
+    def scroll_top(self):
+        self.scroller.get_vadjustment().set_value(0)
+        return GLib.SOURCE_REMOVE
+
+    # ---- busy state -------------------------------------------------
+    def set_busy(self, delta):
+        self.busy += delta
+        working = self.busy > 0
+        self.spinner.set_spinning(working)
+        self.refresh_btn.set_sensitive(not working)
+        self.update_total()
+
+    def toast(self, text):
+        self.toasts.add_toast(Adw.Toast(title=text, timeout=4))
+
+    # ---- loading ----------------------------------------------------
+    def reload(self):
+        self.load_scan()
+        self.load_startup()
+
+    def load_scan(self):
+        self.set_busy(+1)
+
+        def done(ok, out):
+            self.set_busy(-1)
+            try:
+                if not ok:
+                    raise ValueError(out)
+                self.populate_storage(json.loads(out)["items"])
+            except (ValueError, KeyError) as e:
+                self.total_label.set_label("Scan failed")
+                self.toast(f"Scan failed: {str(e).strip()[:120]}")
+
+        run_engine(["scan", "--json"], done)
+
+    def load_startup(self):
+        self.set_busy(+1)
+
+        def done(ok, out):
+            self.set_busy(-1)
+            try:
+                if not ok:
+                    raise ValueError(out)
+                data = json.loads(out)
+                self.populate_startup(data["items"], data.get("has_baseline", True))
+            except (ValueError, KeyError) as e:
+                self.toast(f"Could not read startup items: {str(e).strip()[:120]}")
+
+        run_engine(["startup", "--json"], done)
+
+    # ---- storage ----------------------------------------------------
+    def populate_storage(self, items):
+        for _item, row, _check in self.storage_rows:
+            self.storage_group.remove(row)
+        self.storage_rows = []
+
+        for item in items:
+            size = item.get("bytes", -1)
+            empty = size == 0
+            check = Gtk.CheckButton(valign=Gtk.Align.CENTER,
+                                    active=bool(item.get("default")) and not empty)
+            check.connect("toggled", lambda *_: self.update_total())
+            size_label = Gtk.Label(label="Unknown" if size < 0 else item.get("human") or human(size),
+                                   css_classes=["dim-label"], valign=Gtk.Align.CENTER)
+
+            if item.get("packages"):
+                row = Adw.ExpanderRow(title=item["label"], subtitle=item.get("detail", ""))
+                for pkg in item["packages"]:
+                    row.add_row(Adw.ActionRow(title=pkg, title_selectable=True))
+            else:
+                row = Adw.ActionRow(title=item["label"], subtitle=item.get("detail", ""),
+                                    activatable_widget=check)
+            row.add_prefix(check)
+            row.add_suffix(size_label)
+            if empty:
+                row.set_sensitive(False)
+            self.storage_group.add(row)
+            self.storage_rows.append((item, row, check))
+        self.update_total()
+
+    def selected_items(self):
+        return [i for i, row, check in self.storage_rows
+                if check.get_active() and row.get_sensitive()]
+
+    def update_total(self):
+        sel = self.selected_items()
+        total = sum(max(i.get("bytes", 0), 0) for i in sel)
+        working = self.busy > 0
+        if not self.storage_rows:
+            self.total_label.set_label("Scanning\u2026" if working else "Nothing to show")
+        elif total > 0:
+            self.total_label.set_label(f"{human(total)} can be freed")
+        elif any(r.get_sensitive() for _i, r, _c in self.storage_rows):
+            self.total_label.set_label("Nothing selected")
+        else:
+            self.total_label.set_label("Nothing to clean")
+        self.clean_btn.set_sensitive(bool(sel) and not working)
+
+    def on_clean(self, _btn):
+        ids = [i["id"] for i in self.selected_items()]
+        if not ids:
+            return
+        self.set_busy(+1)
+
+        def done(ok, out):
+            self.set_busy(-1)
+            try:
+                data = json.loads(out)
+            except ValueError:
+                self.toast("Clean up failed")
+                self.load_scan()
+                return
+            results = data.get("results", [])
+            freed = data.get("freed", 0)
+            if freed > 0:
+                self.toast(f"Freed {human(freed)}")
+            elif results and all(r.get("status") == "cancelled" for r in results):
+                self.toast("Cancelled")
+            elif any(r.get("status") not in ("ok", "done", "cancelled") and freed <= 0
+                     for r in results):
+                self.toast("Nothing was freed")
+            else:
+                self.toast("Freed 0 B")
+            self.load_scan()
+
+        run_engine(["clean", *ids, "--json"], done)
+
+    # ---- startup ----------------------------------------------------
+    def populate_startup(self, items, has_baseline):
+        for row in self.startup_rows:
+            self.startup_group.remove(row)
+        self.startup_rows = []
+        self.has_baseline = has_baseline
+
+        enabled = [i for i in items if i.get("enabled")]
+        enabled.sort(key=lambda i: not i.get("new"))
+        self.any_new = any(i.get("new") for i in enabled)
+
+        for item in enabled:
+            row = Adw.SwitchRow(title=GLib.markup_escape_text(item["name"]),
+                                subtitle=GLib.markup_escape_text(
+                                    item.get("description") or item.get("kind", "")),
+                                active=True)
+            if item.get("new"):
+                row.add_suffix(Gtk.Label(label="New", valign=Gtk.Align.CENTER,
+                                         css_classes=["caption-heading", "accent"]))
+            row.connect("notify::active", self.on_startup_toggled, item)
+            self.startup_group.add(row)
+            self.startup_rows.append(row)
+
+        if not has_baseline:
+            self.startup_group.set_description(
+                "Nothing reviewed yet, so everything is shown.")
+        else:
+            self.startup_group.set_description("")
+        self.review_btn.set_visible(not has_baseline or self.any_new)
+
+    def on_startup_toggled(self, row, _pspec, item):
+        if getattr(row, "_reverting", False):
+            return
+        want_on = row.get_active()
+        row.set_sensitive(False)
+
+        def done(ok, out):
+            row.set_sensitive(True)
+            if not ok:
+                row._reverting = True
+                row.set_active(not want_on)
+                row._reverting = False
+                self.toast("Cancelled" if "dismissed" in out.lower() or "cancel" in out.lower()
+                           else "Could not change this item")
+
+        run_engine(["startup-on" if want_on else "startup-off", item["id"]], done)
+
+    def on_review(self, _btn):
+        def done(ok, _out):
+            if not ok:
+                self.toast("Could not mark as reviewed")
+            self.load_startup()
+
+        run_engine(["startup-accept"], done)
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+
+    def do_activate(self):
+        win = self.props.active_window or Window(self)
+        win.present()
+
+
+if __name__ == "__main__":
+    GLib.set_prgname(APP_ID)
+    GLib.set_application_name("PC Clean")
+    sys.exit(App().run(sys.argv))

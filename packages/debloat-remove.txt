@@ -1,0 +1,12 @@
+# GNOME filler apps removed by the `debloat-apps` step (pacman -Rns, only the
+# ones that are installed). Nothing here is needed by gnome-shell itself.
+epiphany
+gnome-maps
+gnome-software
+gnome-user-docs
+yelp
+gnome-logs
+decibels
+showtime
+snapshot
+gnome-remote-desktop

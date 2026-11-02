@@ -1,0 +1,6 @@
+{
+  "uuid": "slide-notifications@local",
+  "name": "Slide Notifications",
+  "description": "Translucent, macOS-style notification banners that slide in from the right",
+  "shell-version": ["50", "51"]
+}

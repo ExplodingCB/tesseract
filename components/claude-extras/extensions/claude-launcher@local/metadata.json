@@ -1,0 +1,6 @@
+{
+  "uuid": "claude-launcher@local",
+  "name": "Claude Launcher",
+  "description": "Top bar button that opens Claude Code in a terminal",
+  "shell-version": ["50", "51"]
+}

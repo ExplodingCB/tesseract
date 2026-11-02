@@ -1,0 +1,45 @@
+# GNOME session and core apps (official repos). One package per line.
+# Taken from `pacman -Qqe` on the reference machine; Omarchy-provided packages
+# (nautilus, evince, sushi, gnome-keyring, ...) are listed too so the set is
+# complete if Omarchy changes its base list. Installed with --needed.
+gnome-shell
+gnome-session
+gnome-settings-daemon
+gdm
+gnome-control-center
+gnome-keyring
+gnome-color-manager
+gnome-themes-extra
+nautilus
+gnome-console
+gnome-text-editor
+loupe
+evince
+gnome-calculator
+gnome-disk-utility
+gnome-system-monitor
+gnome-tweaks
+baobab
+sushi
+tecla
+extension-manager
+xdg-desktop-portal-gnome
+xdg-desktop-portal-gtk
+evolution-data-server
+ibus
+yaru-icon-theme
+gvfs-mtp
+gvfs-nfs
+gvfs-smb
+# Extensions packaged in the Arch repos
+gnome-shell-extension-appindicator
+gnome-shell-extension-caffeine
+# Needed by the Tesseract components (widgets host, PC Clean, extension schemas)
+rust
+gtk4
+libadwaita
+python-gobject
+glib2
+dconf
+unzip
+curl

@@ -1,0 +1,44 @@
+Omawrite: stop mouse-wheel notches being treated as touchpad scrolling on Wayland
+
+Qt's Wayland backend also fills pixelDelta for mouse wheel notches (mutter
+reports 10 px per notch). Omawrite's WheelHandler treated any non-zero
+pixelDelta as two-finger touchpad scrolling and scrolled 1:1, so one wheel
+notch moved the text only 10 px. A real touchpad gesture carries a scroll
+phase; wheel notches never do. isFingerScroll() therefore also requires
+wheel.phase !== Qt.NoScrollPhase. Same fix for Ctrl+wheel zoom.
+
+Applies cleanly to omawrite v0.7.0, v0.7.1 and v0.7.2 (src/Main.qml).
+
+diff --git a/src/Main.qml b/src/Main.qml
+index 7758fe9..16f7ccb 100644
+--- a/src/Main.qml
++++ b/src/Main.qml
+@@ -539,7 +539,7 @@ ApplicationWindow {
+                     }
+ 
+                     scrollLinger.restart();
+-                    if (wheel.pixelDelta.y !== 0)
++                    if (editorFlick.isFingerScroll(wheel))
+                         editorFlick.scrollTo(editorFlick.clampContentY(editorFlick.contentY - wheel.pixelDelta.y));
+                     else
+                         editorFlick.scrollByWheel(wheel);
+@@ -555,10 +555,18 @@ ApplicationWindow {
+             // so bank the fractions and step once a whole one is scrolled.
+             property real zoomNotches: 0
+ 
++            // Qt's Wayland backend also fills pixelDelta for mouse wheel
++            // notches (mutter reports 10 px per notch), so pixelDelta alone
++            // cannot identify a touchpad. Only finger scrolling carries a
++            // scroll phase; wheel notches never do.
++            function isFingerScroll(wheel) {
++                return wheel.pixelDelta.y !== 0 && wheel.phase !== Qt.NoScrollPhase;
++            }
++
+             function zoomByWheel(wheel) {
+                 // Finger scrolling synthesizes an angleDelta too, so pixelDelta
+                 // is the one to test first, as in onWheel.
+-                var notches = wheel.pixelDelta.y !== 0
++                var notches = editorFlick.isFingerScroll(wheel)
+                     ? wheel.pixelDelta.y / 50
+                     : wheel.angleDelta.y / 120;
+                 if (zoomNotches * notches < 0)

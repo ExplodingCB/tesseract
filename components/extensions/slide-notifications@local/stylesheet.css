@@ -1,0 +1,12 @@
+#notification-container .notification-banner {
+    width: 24em;
+    background-color: rgba(30, 30, 36, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 18px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+    color: white;
+}
+
+#notification-container .notification-banner:hover {
+    background-color: rgba(40, 40, 48, 0.68);
+}

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PC Clean
+Comment=Free disk space and review what starts automatically
+Exec=@HOME@/.local/bin/pc-clean-app
+Icon=pc-clean
+Categories=System;
+StartupWMClass=dev.explodingcb.PcClean
+Terminal=false

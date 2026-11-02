@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# claude-sudo "<reason>" <command...>
+# Notifies the user, shows a GUI password prompt (reason + exact command), then
+# runs the command with sudo. Cancelling the dialog refuses the command.
+# Every request is logged to ~/.cache/claude-sudo.log. Keep commands short:
+# for anything long, write a script file first and sudo that.
+set -euo pipefail
+[ $# -ge 2 ] || { echo 'usage: claude-sudo "<reason>" <command...>' >&2; exit 2; }
+export CLAUDE_SUDO_REASON=$1; shift
+export CLAUDE_SUDO_CMD="$*"
+export SUDO_ASKPASS=$HOME/.local/bin/claude-sudo-askpass
+mkdir -p ~/.cache
+printf '%s\treason=%s\tcmd=%s\n' "$(date -Is)" "$CLAUDE_SUDO_REASON" "$CLAUDE_SUDO_CMD" >> ~/.cache/claude-sudo.log
+short=$CLAUDE_SUDO_CMD; [ "${#short}" -gt 140 ] && short="${short:0:140}…"
+notify-send -u critical -i dialog-password "Claude needs sudo" "$CLAUDE_SUDO_REASON"$'\n'"$short"
+exec sudo -A -- "$@"

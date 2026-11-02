@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""pc-clean: routine cleanup for this machine (Omarchy + GNOME).
+
+  pc-clean scan [--json]          what can be freed, per item
+  pc-clean clean ID... [--json]   free those items (root items share ONE pkexec prompt)
+  pc-clean startup [--json]       everything that starts at boot/login, flags new ones
+  pc-clean startup-off ID...      stop an item from starting (does not uninstall)
+  pc-clean startup-on ID...       let it start again
+  pc-clean startup-accept         mark the current startup list as known/OK
+
+Items marked default=false are never cleaned unless named explicitly.
+Startup baseline: ~/.config/pc-clean/startup-baseline.json
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+SELF = os.path.realpath(__file__)
+CONF = os.path.join(HOME, ".config", "pc-clean")
+BASELINE = os.path.join(CONF, "startup-baseline.json")
+JOURNAL_KEEP = "300M"
+UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4,
+         "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+
+
+def sh(*cmd, input=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, input=input, timeout=600)
+        return r.returncode, r.stdout + r.stderr
+    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        return 127, str(e)
+
+
+def du(path):
+    total = 0
+    for root, _dirs, files in os.walk(path, onerror=lambda e: None):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def parse_size(s):
+    m = re.search(r"([\d.]+)\s*([KMGT]i?B|[KMGT]|B)\b", s)
+    return int(float(m.group(1)) * UNITS[m.group(2)]) if m else 0
+
+
+def human(n):
+    for u in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or u == "TB":
+            return f"{n:.0f} {u}" if u in ("B", "KB") else f"{n:.1f} {u}"
+        n /= 1024
+
+
+def rm_contents(path):
+    if not os.path.isdir(path):
+        return
+    for e in os.listdir(path):
+        p = os.path.join(path, e)
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+
+# ---------------------------------------------------------------- clean items
+# Each item: id, label, detail, root, default, size() -> bytes, run() -> None
+
+def _pkg_size():
+    a = parse_size(sh("paccache", "-dk2")[1].splitlines()[-1] if sh("paccache", "-dk2")[1] else "")
+    out = sh("paccache", "-duk0")[1].strip().splitlines()
+    return a + (parse_size(out[-1]) if out else 0)
+
+
+def _orphans():
+    code, out = sh("pacman", "-Qdtq")
+    return out.split() if code == 0 else []
+
+
+def _orphan_size():
+    names = _orphans()
+    if not names:
+        return 0
+    out = sh("pacman", "-Qi", *names)[1]
+    return sum(parse_size(l.split(":", 1)[1]) for l in out.splitlines() if l.startswith("Installed Size"))
+
+
+def _old_dumps(days=3):
+    import time
+    cutoff = time.time() - days * 86400
+    paths, total = [], 0
+    for p in glob.glob("/var/lib/systemd/coredump/*"):
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if st.st_mtime < cutoff:
+            paths.append(p)
+            total += st.st_size
+    return paths, total
+
+
+def _journal_size():
+    used = parse_size(sh("journalctl", "--disk-usage")[1])
+    return max(0, used - parse_size(JOURNAL_KEEP))
+
+
+ITEMS = [
+    dict(id="pacman-cache", label="Old package downloads",
+         detail="Keeps the 2 newest versions of installed packages (for rollback), drops the rest and all uninstalled ones.",
+         root=True, default=True, size=_pkg_size,
+         run=lambda: (sh("paccache", "-rk2"), sh("paccache", "-ruk0"))),
+    dict(id="coredumps", label="Old crash dumps",
+         detail="Memory dumps from crashed programs older than 3 days (recent ones are kept for diagnosing crashes).",
+         root=True, default=True, size=lambda: _old_dumps()[1],
+         run=lambda: [os.unlink(p) for p in _old_dumps()[0]]),
+    dict(id="journal", label="Old system logs",
+         detail=f"Trims the systemd journal down to {JOURNAL_KEEP}.",
+         root=True, default=True, size=_journal_size,
+         run=lambda: sh("journalctl", f"--vacuum-size={JOURNAL_KEEP}")),
+    dict(id="orphans", label="Unused packages",
+         detail="Packages nothing depends on anymore. Review the list first: some may be tools you use directly.",
+         root=True, default=False, size=_orphan_size,
+         run=lambda: _orphans() and sh("pacman", "-Rns", "--noconfirm", *_orphans())),
+    dict(id="uv-cache", label="Python cache (uv)", detail="~/.cache/uv — redownloaded on demand.",
+         root=False, default=True, size=lambda: du(f"{HOME}/.cache/uv"),
+         # Not `uv cache clean`: uv here is a mise shim that errors when no version is set.
+         run=lambda: rm_contents(f"{HOME}/.cache/uv")),
+    dict(id="pip-cache", label="Python cache (pip)", detail="~/.cache/pip — redownloaded on demand.",
+         root=False, default=True, size=lambda: du(f"{HOME}/.cache/pip"),
+         run=lambda: rm_contents(f"{HOME}/.cache/pip")),
+    dict(id="yay-cache", label="AUR build files (yay)", detail="~/.cache/yay — sources and builds of AUR packages.",
+         root=False, default=True, size=lambda: du(f"{HOME}/.cache/yay"),
+         run=lambda: rm_contents(f"{HOME}/.cache/yay")),
+    dict(id="mise-cache", label="Tool download cache (mise)", detail="~/.cache/mise — installed tools are kept.",
+         root=False, default=True, size=lambda: du(f"{HOME}/.cache/mise"),
+         run=lambda: sh("mise", "cache", "clear")),
+    dict(id="thumbnails", label="Thumbnails", detail="~/.cache/thumbnails — regenerated when you browse files.",
+         root=False, default=True, size=lambda: du(f"{HOME}/.cache/thumbnails"),
+         run=lambda: rm_contents(f"{HOME}/.cache/thumbnails")),
+    dict(id="flatpak-unused", label="Unused Flatpak runtimes", detail="Runtimes no installed Flatpak app needs.",
+         root=False, default=True,
+         size=lambda: 0 if "Nothing unused" in sh("flatpak", "uninstall", "--unused", input="n\n")[1] else -1,
+         run=lambda: sh("flatpak", "uninstall", "--unused", "-y", "--noninteractive")),
+    dict(id="trash", label="Trash", detail="Everything in the Trash, permanently.",
+         root=False, default=False, size=lambda: du(f"{HOME}/.local/share/Trash"),
+         run=lambda: (rm_contents(f"{HOME}/.local/share/Trash/files"), rm_contents(f"{HOME}/.local/share/Trash/info"))),
+]
+BY_ID = {i["id"]: i for i in ITEMS}
+
+
+def scan():
+    rows = []
+    for it in ITEMS:
+        try:
+            size = it["size"]()
+        except Exception:
+            size = -1
+        row = {k: it[k] for k in ("id", "label", "detail", "root", "default")}
+        row["bytes"] = size
+        row["human"] = "unknown" if size < 0 else human(size)
+        if it["id"] == "orphans":
+            row["packages"] = _orphans()
+        rows.append(row)
+    return rows
+
+
+def clean(ids):
+    bad = [i for i in ids if i not in BY_ID]
+    if bad:
+        sys.exit(f"unknown item(s): {', '.join(bad)}")
+    before = {i: BY_ID[i]["size"]() for i in ids}
+    results = {}
+    root_ids = [i for i in ids if BY_ID[i]["root"]]
+    if root_ids:
+        cmd = [SELF, "_root", *root_ids]
+        code, out = sh(*cmd) if os.geteuid() == 0 else sh("pkexec", *cmd)
+        for i in root_ids:
+            results[i] = "cancelled" if code in (126, 127) else ("ok" if code == 0 else "error")
+    for i in ids:
+        if not BY_ID[i]["root"]:
+            try:
+                r = BY_ID[i]["run"]()
+                failed = isinstance(r, tuple) and len(r) == 2 and isinstance(r[0], int) and r[0] != 0
+                results[i] = f"error: {r[1].strip()[:200]}" if failed else "ok"
+            except Exception as e:
+                results[i] = f"error: {e}"
+    report = []
+    for i in ids:
+        after = BY_ID[i]["size"]()
+        freed = max(0, before[i] - after) if before[i] >= 0 and after >= 0 else 0
+        report.append({"id": i, "status": results[i], "freed": freed, "freed_human": human(freed)})
+    return report
+
+
+def _root(ids):
+    if os.geteuid() != 0:
+        sys.exit("_root must run as root")
+    for i in ids:
+        if i in BY_ID and BY_ID[i]["root"]:
+            BY_ID[i]["run"]()
+
+
+# ---------------------------------------------------------------- startup
+SYSTEM_IGNORE = re.compile(r"^(getty@|systemd-|remote-fs|dbus|polkit|NetworkManager|gdm|udisks|upower|"
+                           r"accounts-daemon|rtkit|wpa_supplicant|linux-modules-cleanup|fstrim|"
+                           r"snapper-cleanup|limine-snapper-sync|ufw|power-profiles-daemon|"
+                           r"pipewire|wireplumber|xdg-user-dirs|p11-kit|gnome-keyring)")
+
+
+def _units(user):
+    base = ["systemctl"] + (["--user"] if user else [])
+    out = sh(*base, "list-unit-files", "--state=enabled", "--no-legend", "--no-pager")[1]
+    rows = []
+    for line in out.splitlines():
+        name = line.split()[0] if line.split() else ""
+        if not name or SYSTEM_IGNORE.match(name) or name.endswith(".target"):
+            continue
+        desc = sh(*base, "show", "-p", "Description", "--value", name)[1].strip()
+        rows.append({"id": f"{'user' if user else 'system'}:{name}", "kind": "user service" if user else "system service",
+                     "name": name, "description": desc, "enabled": True, "root": not user})
+    return rows
+
+
+def _autostart():
+    rows, seen = [], set()
+    user_dir = f"{HOME}/.config/autostart"
+    for path in sorted(glob.glob(f"{user_dir}/*.desktop")) + sorted(glob.glob("/etc/xdg/autostart/*.desktop")):
+        fn = os.path.basename(path)
+        if fn in seen:
+            continue
+        seen.add(fn)
+        user_path = os.path.join(user_dir, fn)
+        eff = user_path if os.path.exists(user_path) else path
+        kv = {}
+        try:
+            for line in open(eff, errors="replace"):
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.rstrip("\n").split("=", 1)
+                    kv.setdefault(k.strip(), v.strip())
+        except OSError:
+            continue
+        only = kv.get("OnlyShowIn", "")
+        if only and "GNOME" not in only:
+            continue
+        if "GNOME" in kv.get("NotShowIn", ""):
+            continue
+        enabled = kv.get("Hidden", "false").lower() != "true" and kv.get("X-GNOME-Autostart-enabled", "true").lower() != "false"
+        rows.append({"id": f"autostart:{fn}", "kind": "app at login", "name": kv.get("Name", fn),
+                     "description": kv.get("Comment", kv.get("Exec", "")), "enabled": enabled, "root": False})
+    disabled_dir = f"{HOME}/.config/autostart-disabled"
+    for path in sorted(glob.glob(f"{disabled_dir}/*.desktop")):
+        fn = os.path.basename(path)
+        if fn in seen:
+            continue
+        rows.append({"id": f"autostart:{fn}", "kind": "app at login", "name": fn.removesuffix(".desktop"),
+                     "description": "turned off", "enabled": False, "root": False})
+    return rows
+
+
+def startup():
+    rows = _units(False) + _units(True) + _autostart()
+    try:
+        known = set(json.load(open(BASELINE)))
+    except (OSError, ValueError):
+        known = None
+    for r in rows:
+        r["new"] = known is not None and r["enabled"] and r["id"] not in known
+    return rows
+
+
+def startup_accept():
+    os.makedirs(CONF, exist_ok=True)
+    ids = [r["id"] for r in startup() if r["enabled"]]
+    json.dump(sorted(ids), open(BASELINE, "w"), indent=1)
+
+
+def startup_toggle(ids, on):
+    root_cmds = []
+    for sid in ids:
+        kind, name = sid.split(":", 1)
+        if kind == "system":
+            root_cmds.append(name)
+        elif kind == "user":
+            sh("systemctl", "--user", "enable" if on else "disable", name)
+        elif kind == "autostart":
+            _autostart_toggle(name, on)
+    if root_cmds:
+        cmd = ["systemctl", "enable" if on else "disable", *root_cmds]
+        code, _out = sh(*cmd) if os.geteuid() == 0 else sh("pkexec", *cmd)
+        if code != 0:
+            sys.exit(code)  # cancelled / failed: let callers (the GUI) tell
+
+
+def _autostart_toggle(fn, on):
+    """Off: user copy with Hidden=true (or park a user-only entry). On: undo that."""
+    user = f"{HOME}/.config/autostart/{fn}"
+    parked = f"{HOME}/.config/autostart-disabled/{fn}"
+    system = f"/etc/xdg/autostart/{fn}"
+    if on:
+        if os.path.exists(parked):
+            shutil.move(parked, user)
+        elif os.path.exists(user) and os.path.exists(system):
+            os.unlink(user)  # the override was only there to hide it
+        return
+    if os.path.exists(system):
+        name = fn.removesuffix(".desktop")
+        with open(user, "w") as f:
+            f.write(f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\nHidden=true\n")
+    elif os.path.exists(user):
+        os.makedirs(os.path.dirname(parked), exist_ok=True)
+        shutil.move(user, parked)
+
+
+# ---------------------------------------------------------------- cli
+def main(argv):
+    as_json = "--json" in argv
+    args = [a for a in argv if a != "--json"]
+    cmd = args[0] if args else "scan"
+    rest = args[1:]
+    if cmd == "scan":
+        rows = scan()
+        if as_json:
+            print(json.dumps({"items": rows, "total_default": sum(r["bytes"] for r in rows if r["default"] and r["bytes"] > 0)}))
+        else:
+            for r in rows:
+                mark = "*" if r["default"] else " "
+                print(f"{mark} {r['id']:<15} {r['human']:>10}  {r['label']}{'  (root)' if r['root'] else ''}")
+            print("\n* = cleaned by `pc-clean clean default`")
+    elif cmd == "clean":
+        ids = [i["id"] for i in ITEMS if i["default"]] if rest == ["default"] else rest
+        if not ids:
+            sys.exit("usage: pc-clean clean ID... | default")
+        rep = clean(ids)
+        if as_json:
+            print(json.dumps({"results": rep, "freed": sum(r["freed"] for r in rep)}))
+        else:
+            for r in rep:
+                print(f"{r['id']:<15} {r['status']:<10} freed {r['freed_human']}")
+            print(f"total freed: {human(sum(r['freed'] for r in rep))}")
+    elif cmd == "_root":
+        _root(rest)
+    elif cmd == "startup":
+        rows = startup()
+        if as_json:
+            print(json.dumps({"items": rows, "has_baseline": os.path.exists(BASELINE)}))
+        else:
+            for r in rows:
+                flag = "NEW " if r["new"] else "    "
+                state = "on " if r["enabled"] else "off"
+                print(f"{flag}{state} {r['kind']:<15} {r['id']}")
+    elif cmd in ("startup-off", "startup-on"):
+        startup_toggle(rest, cmd == "startup-on")
+    elif cmd == "startup-accept":
+        startup_accept()
+    else:
+        print(__doc__)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,6 @@
+{
+  "uuid": "claude-eyes@local",
+  "name": "Claude Eyes",
+  "description": "Lets local tools request a screenshot of the desktop over D-Bus",
+  "shell-version": ["50", "51"]
+}

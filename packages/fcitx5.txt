@@ -1,0 +1,5 @@
+# Omarchy's input method. Removed by the `input-method` step: under GNOME it
+# takes over IBus and breaks the GNOME keyboard layout switcher.
+fcitx5
+fcitx5-gtk
+fcitx5-qt

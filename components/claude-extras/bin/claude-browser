@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// Claude's own Chromium, driven over the DevTools protocol. Separate profile,
+// headless by default, so it never touches the user's windows, cursor or keyboard.
+import {spawn, execSync} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+import {homedir} from 'node:os';
+
+const PORT = 9333;
+const BASE = `http://127.0.0.1:${PORT}`;
+const PROFILE = `${homedir()}/.local/share/claude-browser`;
+const USAGE = `claude-browser <command>
+  start [--show]            launch (headless; --show opens a visible window)
+  stop | status
+  tabs                      list tabs (id, title, url)
+  open <url>                new tab, prints its id
+  goto <id> <url>           navigate a tab
+  text <id>                 visible page text
+  shot <id> [file]          screenshot (default $XDG_RUNTIME_DIR/claude-browser.png)
+  eval <id> <js>            run JS in the page, prints the result
+  click <id> <selector>     click an element
+  type <id> <selector> <t>  focus an element and type text
+  key <id> <Enter|Tab|...>  press a key
+  close <id>`;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const up = async () => { try { return (await fetch(`${BASE}/json/version`)).ok; } catch { return false; } };
+
+async function cdp(id, method, params = {}) {
+    const tabs = await (await fetch(`${BASE}/json`)).json();
+    const tab = tabs.find(t => t.id === id);
+    if (!tab) throw new Error(`no such tab: ${id}`);
+    const ws = new WebSocket(tab.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('ws connect failed')); });
+    return new Promise((res, rej) => {
+        ws.onmessage = e => {
+            const m = JSON.parse(e.data);
+            if (m.id !== 1) return;
+            ws.close();
+            m.error ? rej(new Error(m.error.message)) : res(m.result);
+        };
+        ws.send(JSON.stringify({id: 1, method, params}));
+    });
+}
+
+const evalJS = async (id, expression) => {
+    const r = await cdp(id, 'Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+};
+
+const [cmd, ...a] = process.argv.slice(2);
+try {
+    if (cmd === 'start') {
+        if (await up()) { console.log('already running'); process.exit(0); }
+        const args = [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${PORT}`,
+            '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
+            '--ozone-platform=wayland',
+            `--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.env.CLAUDE_CHROME_VER ?? '154.0.0.0'} Safari/537.36`];
+        if (!a.includes('--show')) args.push('--headless=new');
+        const p = spawn('chromium', [...args, 'about:blank'], {detached: true, stdio: 'ignore'});
+        p.unref();
+        for (let i = 0; i < 50 && !(await up()); i++) await sleep(200);
+        console.log(await up() ? 'started' : 'failed to start');
+    } else if (cmd === 'stop') {
+        try { execSync(`pkill -f -- '--remote-debugging-port=${PORT}'`); } catch {}
+        console.log('stopped');
+    } else if (cmd === 'status') {
+        console.log(await up() ? 'running' : 'stopped');
+    } else if (cmd === 'tabs') {
+        const tabs = await (await fetch(`${BASE}/json`)).json();
+        for (const t of tabs.filter(t => t.type === 'page')) console.log(`${t.id}\t${t.title}\t${t.url}`);
+    } else if (cmd === 'open') {
+        const t = await (await fetch(`${BASE}/json/new?${encodeURIComponent(a[0])}`, {method: 'PUT'})).json();
+        await sleep(1500);
+        console.log(t.id);
+    } else if (cmd === 'goto') {
+        await cdp(a[0], 'Page.navigate', {url: a[1]}); await sleep(1500); console.log('ok');
+    } else if (cmd === 'text') {
+        console.log(await evalJS(a[0], 'document.body.innerText'));
+    } else if (cmd === 'shot') {
+        const r = await cdp(a[0], 'Page.captureScreenshot', {format: 'png'});
+        const f = a[1] ?? `${process.env.XDG_RUNTIME_DIR ?? '/tmp'}/claude-browser.png`;
+        writeFileSync(f, Buffer.from(r.data, 'base64')); console.log(f);
+    } else if (cmd === 'eval') {
+        const v = await evalJS(a[0], a.slice(1).join(' '));
+        console.log(typeof v === 'string' ? v : JSON.stringify(v));
+    } else if (cmd === 'click') {
+        console.log(await evalJS(a[0], `(()=>{const e=document.querySelector(${JSON.stringify(a[1])});if(!e)return 'not found';e.click();return 'clicked'})()`));
+    } else if (cmd === 'type') {
+        const ok = await evalJS(a[0], `(()=>{const e=document.querySelector(${JSON.stringify(a[1])});if(!e)return false;e.focus();return true})()`);
+        if (!ok) throw new Error('not found');
+        await cdp(a[0], 'Input.insertText', {text: a.slice(2).join(' ')}); console.log('typed');
+    } else if (cmd === 'key') {
+        for (const type of ['keyDown', 'keyUp'])
+            await cdp(a[0], 'Input.dispatchKeyEvent', {type, key: a[1], code: a[1], windowsVirtualKeyCode: {Enter: 13, Tab: 9, Escape: 27}[a[1]] ?? 0, text: a[1] === 'Enter' ? '\r' : undefined});
+        console.log('ok');
+    } else if (cmd === 'close') {
+        await fetch(`${BASE}/json/close/${a[0]}`); console.log('closed');
+    } else {
+        console.log(USAGE); process.exit(1);
+    }
+} catch (e) { console.error(`error: ${e.message}`); process.exit(1); }

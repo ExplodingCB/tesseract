@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Helper for the claude-eyes GNOME extension.
+#   claude-eyes shot                  full-desktop screenshot, prints PNG path
+#   claude-eyes shot-window <id>      screenshot cropped to one window
+#   claude-eyes windows               list windows (JSON)
+#   claude-eyes focus <id>            focus a window
+#   claude-eyes monitors              list monitors (JSON)
+#   claude-eyes at <x> <y>            topmost window at a desktop point (JSON)
+#   claude-eyes pointer               current pointer position (JSON)
+#   claude-eyes move <x> <y>          move pointer to desktop pixel x,y
+#   claude-eyes click [left|right]    click at the pointer (via ydotool)
+#   claude-eyes type <text...>        type into the focused window (via ydotool)
+set -euo pipefail
+call() { gdbus call --session --dest org.claude.Eyes --object-path /org/claude/Eyes --method "org.claude.Eyes.$1" "${@:2}"; }
+str()  { sed -E "s/^\('(.*)',\)\$/\1/; s/\\\\'/'/g"; }
+export YDOTOOL_SOCKET=/run/user/${UID}/.ydotool_socket
+cmd=${1:-}; shift || true
+case "$cmd" in
+  shot)      call Screenshot | str ;;
+  windows)   call ListWindows | str ;;
+  monitors)  call Monitors | str ;;
+  pointer)   call PointerPosition | str ;;
+  at)        call WindowAt "$1" "$2" | str ;;
+  focus)     call FocusWindow "uint64 $1" ;;
+  move)      call MovePointer "$1" "$2" ;;
+  click)     case "${1:-left}" in right) ydotool click 0xC1 ;; *) ydotool click 0xC0 ;; esac ;;
+  type)      ydotool type --key-delay 20 -- "$*" ;;
+  shot-window)
+    png=$(call Screenshot | str)
+    call ListWindows | str | python3 -c '
+import json,sys,subprocess
+wid,png=sys.argv[1],sys.argv[2]
+w=next(w for w in json.load(sys.stdin) if w["id"]==wid)
+out=png.replace("screen.png","window.png")
+subprocess.run(["magick",png,"-crop",f'"'"'{w["width"]}x{w["height"]}+{w["x"]}+{w["y"]}'"'"',"+repage",out],check=True)
+print(out)' "$1" "$png" ;;
+  *) sed -n '2,13p' "$0"; exit 1 ;;
+esac

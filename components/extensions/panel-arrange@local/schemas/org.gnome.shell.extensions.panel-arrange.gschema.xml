@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.panel-arrange"
+          path="/org/gnome/shell/extensions/panel-arrange/">
+    <key name="layout" type="s">
+      <default>''</default>
+      <summary>Saved top bar layout</summary>
+      <description>JSON object {"left": [...], "center": [...], "right": [...]} of status area role names, in display order. Reset this key to forget the saved order.</description>
+    </key>
+  </schema>
+</schemalist>

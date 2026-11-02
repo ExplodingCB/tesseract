@@ -1,0 +1,23 @@
+--- orig
++++ new
+@@ -15,15 +15,15 @@
+         }));
+         this._button.connect('button-press-event', () => {
+             // Launch via the desktop entry so the window gets app-id claude-code
+-            // and shows up as "Claude Code" with the Clawd icon instead of foot.
++            // and shows up as "Claude Code" with its own icon (if you made that file).
+             const app = Gio.DesktopAppInfo.new('claude-code.desktop');
+             if (app) {
+                 app.launch([], global.create_app_launch_context(0, -1));
+             } else {
+-                const home = GLib.get_home_dir();
+-                GLib.spawn_async(null, [
+-                    'foot', '-D', `${home}/Work`,
+-                    `${home}/.local/share/mise/installs/claude/latest/claude`,
++                // No claude-code.desktop installed: open Claude Code in the
++                // default terminal, in the home directory.
++                GLib.spawn_async(GLib.get_home_dir(), [
++                    'xdg-terminal-exec', 'claude',
+                 ], null, GLib.SpawnFlags.SEARCH_PATH, null);
+             }
+             return true;

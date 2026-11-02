@@ -1,0 +1,8 @@
+# Runtime dependencies of the optional Claude Code extras.
+zenity
+libnotify
+ydotool
+tmux
+imagemagick
+chromium
+nodejs

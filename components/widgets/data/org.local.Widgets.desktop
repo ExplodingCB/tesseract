@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Widgets
+Comment=Add and arrange desktop widgets
+Exec=gapplication action org.local.Widgets gallery
+Icon=org.local.Widgets
+Categories=Utility;
+Keywords=widget;widgets;desktop;clock;weather;calendar;
+StartupNotify=false

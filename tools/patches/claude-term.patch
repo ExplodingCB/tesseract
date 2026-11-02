@@ -1,0 +1,26 @@
+--- orig
++++ new
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env bash
+ # Persistent terminal sessions for Claude, on a private tmux socket.
+ # Never touches the desktop. To watch one yourself: claude-term watch <name>
+-#   claude-term new <name> [dir]      start a session (default dir: ~/Work)
++#   claude-term new <name> [dir]      start a session (default dir: ~)
+ #   claude-term run <name> <command>  type a command and press Enter
+ #   claude-term keys <name> <keys..>  send raw tmux keys (e.g. C-c, Enter)
+ #   claude-term read <name> [lines]   print the visible screen (+ scrollback lines)
+@@ -10,12 +10,12 @@
+ T=(tmux -L claude)
+ cmd=${1:-}; shift || true
+ case "$cmd" in
+-  new)   "${T[@]}" new-session -d -s "$1" -x 200 -y 50 -c "${2:-$HOME/Work}" ;;
++  new)   "${T[@]}" new-session -d -s "$1" -x 200 -y 50 -c "${2:-$HOME}" ;;
+   run)   n=$1; shift; "${T[@]}" send-keys -t "$n" -l -- "$*"; "${T[@]}" send-keys -t "$n" Enter ;;
+   keys)  n=$1; shift; "${T[@]}" send-keys -t "$n" "$@" ;;
+   read)  "${T[@]}" capture-pane -p -t "$1" -S "-${2:-0}" ;;
+   list)  "${T[@]}" list-sessions 2>/dev/null || echo "(no sessions)" ;;
+   kill)  "${T[@]}" kill-session -t "$1" ;;
+-  watch) setsid foot -e tmux -L claude attach -t "$1" >/dev/null 2>&1 & ;;
++  watch) setsid xdg-terminal-exec tmux -L claude attach -t "$1" >/dev/null 2>&1 & ;;
+   *)     sed -n '2,9p' "$0"; exit 1 ;;
+ esac

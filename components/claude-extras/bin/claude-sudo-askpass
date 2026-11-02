@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Password prompt used by `sudo -A` (see claude-sudo). The typed password goes
+# to sudo on stdout and is never shown to Claude.
+esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+wrap() { fold -s -w 58; }
+
+reason=$(printf '%s' "${CLAUDE_SUDO_REASON:-(none given)}" | wrap | esc)
+cmd=${CLAUDE_SUDO_CMD:-}
+max=600
+extra=""
+if [ "${#cmd}" -gt "$max" ]; then
+  extra=$'\n'"<b>Warning:</b> $(( ${#cmd} - max )) more characters are hidden. Full text: ~/.cache/claude-sudo.log. Cancel if unsure."
+  cmd="${cmd:0:max}…"
+fi
+cmd=$(printf '%s' "$cmd" | wrap | esc)
+
+exec zenity --entry --hide-text --width=560 --title="Claude needs sudo" \
+  --text="<b>Reason:</b>
+$reason
+
+<b>Command:</b>
+<tt>$cmd</tt>$extra
+
+Enter your password to allow this. Cancel to refuse."

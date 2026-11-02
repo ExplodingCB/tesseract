@@ -1,0 +1,6 @@
+{
+  "uuid": "widgets@local",
+  "name": "Widgets",
+  "description": "macOS-style desktop widgets. Each widget is a small web page; drop a folder into ~/.local/share/widgets to add your own.",
+  "shell-version": ["50", "51"]
+}

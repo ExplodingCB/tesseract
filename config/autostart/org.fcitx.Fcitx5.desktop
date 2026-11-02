@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Fcitx 5
+Exec=/usr/bin/fcitx5
+Hidden=true
+X-GNOME-Autostart-enabled=false

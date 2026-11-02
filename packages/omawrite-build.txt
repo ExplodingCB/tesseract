@@ -1,0 +1,6 @@
+# Build dependencies for the optional Omawrite wheel fix.
+git
+gcc
+make
+qt6-base
+qt6-declarative

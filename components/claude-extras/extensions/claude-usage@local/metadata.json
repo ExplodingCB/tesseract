@@ -1,0 +1,6 @@
+{
+  "uuid": "claude-usage@local",
+  "name": "Claude Usage",
+  "description": "Top bar indicator for Claude Code session/weekly limits, using Omarchy's omarchy-agent-usage-claude",
+  "shell-version": ["50", "51"]
+}

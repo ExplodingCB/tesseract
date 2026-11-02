@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "widgets": [
+    {
+      "id": "879a1065-f7fe-48f7-97b7-388dc3f4b95b",
+      "widget": "clock",
+      "size": "small",
+      "col": 2,
+      "row": 0,
+      "settings": {}
+    },
+    {
+      "id": "b4b8170e-7f95-4858-952e-265a97065c7c",
+      "widget": "calendar",
+      "size": "small",
+      "col": 4,
+      "row": 0,
+      "settings": {}
+    },
+    {
+      "id": "10f42604-1035-40c4-97fa-ad36867b4c6a",
+      "widget": "weather",
+      "size": "medium",
+      "col": 2,
+      "row": 2,
+      "settings": {}
+    },
+    {
+      "id": "7218c6a9-c83d-411a-98e5-9b7b27bd6a9a",
+      "widget": "now-playing",
+      "size": "medium",
+      "col": 2,
+      "row": 4,
+      "settings": {}
+    }
+  ],
+  "icons": {
+    "::trash": {
+      "col": 0,
+      "row": 0
+    }
+  }
+}
