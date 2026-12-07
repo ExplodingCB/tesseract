@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-white.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-black.svg">
+    <img alt="Tesseract" src="assets/logo-white.svg" width="128">
+  </picture>
+</p>
+
 # Tesseract
 
 Tesseract is a GNOME layer for [Omarchy](https://omarchy.org). It takes a
