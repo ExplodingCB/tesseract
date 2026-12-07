@@ -123,6 +123,13 @@ dconf reset /org/gnome/shell/enabled-extensions
 
 The full list of keys is `config/gnome/settings.conf`.
 
+## Branding (step `branding`)
+
+```bash
+cp /usr/share/omarchy/icon.txt ~/.config/omarchy/branding/about.txt
+rm -f ~/.config/fastfetch/config.jsonc ~/.local/bin/neofetch
+```
+
 ## Optional: Omawrite fix (step `omawrite-fix`)
 
 ```bash

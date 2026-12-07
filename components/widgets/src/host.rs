@@ -121,6 +121,8 @@ impl Host {
                     Topic::Github => h.redraw(Some(Kind::Github)),
                     Topic::Tailscale => h.redraw(Some(Kind::Tailscale)),
                     Topic::Timer => h.redraw(Some(Kind::Timer)),
+                    Topic::Record => h.redraw(Some(Kind::Recorder)),
+                    Topic::CpuCap => h.redraw(Some(Kind::CpuCap)),
                 }
             }
         }));
@@ -465,6 +467,8 @@ impl Host {
             Action::Seek(f) => self.hub.media_seek(f),
             // Timers need the widget's id; the desk handles them.
             Action::TimerToggle | Action::TimerReset => {}
+            Action::Record(mode) => self.hub.record_toggle(&mode),
+            Action::CpuCap(mhz, epp) => self.hub.cpucap_set(mhz, epp),
         }
     }
 }

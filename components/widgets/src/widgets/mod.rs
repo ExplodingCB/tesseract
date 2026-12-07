@@ -6,10 +6,12 @@ mod claude;
 mod clean;
 mod clock;
 mod countdown;
+mod cpucap;
 mod github;
 mod media;
 mod moon;
 mod network;
+mod recorder;
 mod storage;
 mod sun;
 mod system;
@@ -51,12 +53,14 @@ pub enum Kind {
     AirQuality,
     Github,
     Tailscale,
+    Recorder,
+    CpuCap,
 }
 
 /// Gallery order.
-pub const ALL: [Kind; 16] = [
-    Kind::AirQuality, Kind::Calendar, Kind::Claude, Kind::Clean, Kind::Clock, Kind::Countdown, Kind::Github, Kind::Moon,
-    Kind::Network, Kind::NowPlaying, Kind::Storage, Kind::Sun, Kind::System, Kind::Tailscale, Kind::Timer, Kind::Weather,
+pub const ALL: [Kind; 18] = [
+    Kind::AirQuality, Kind::Calendar, Kind::Claude, Kind::Clean, Kind::Clock, Kind::CpuCap, Kind::Countdown, Kind::Github, Kind::Moon,
+    Kind::Network, Kind::NowPlaying, Kind::Recorder, Kind::Storage, Kind::Sun, Kind::System, Kind::Tailscale, Kind::Timer, Kind::Weather,
 ];
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -174,6 +178,13 @@ pub fn meta(kind: Kind) -> Meta {
             default: Small,
             settings: vec![],
         },
+        Kind::CpuCap => Meta {
+            name: "CPU Clock",
+            description: "Four power modes for the CPU (Full, Cool, Chill, Eco): lower ones run cooler and quieter. Resets at reboot.",
+            sizes: &[Small],
+            default: Small,
+            settings: vec![],
+        },
         Kind::Network => Meta {
             name: "Network",
             description: "Download and upload speed right now, and the last couple of minutes.",
@@ -235,6 +246,18 @@ pub fn meta(kind: Kind) -> Meta {
             sizes: &[Small, Medium],
             default: Medium,
             settings: vec![],
+        },
+        Kind::Recorder => Meta {
+            name: "Recorder",
+            description: "Record your computer audio and microphone together. Click to start, click to stop.",
+            sizes: &[Small],
+            default: Small,
+            settings: vec![Setting::Choice {
+                key: "mode",
+                label: "Record",
+                options: &[("both", "Computer audio + microphone"), ("computer", "Computer audio only"), ("mic", "Microphone only")],
+                default: "both",
+            }],
         },
         Kind::Tailscale => Meta {
             name: "Tailscale",
@@ -342,6 +365,10 @@ pub enum Action {
     Seek(f64),
     TimerToggle,
     TimerReset,
+    Record(String),
+    /// Toggle the CPU clock cap; the string is the cap in MHz.
+    /// Cap in MHz (0 = none) and power preference ("" = performance).
+    CpuCap(u32, &'static str),
 }
 
 /// Paints a widget's own background (Weather's sky, the album art) if it has
@@ -366,6 +393,7 @@ pub fn draw(kind: Kind, cr: &cairo::Context, c: &Ctx) {
         Kind::System => system::draw(cr, c),
         Kind::Claude => claude::draw(cr, c),
         Kind::Clean => clean::draw(cr, c),
+        Kind::CpuCap => cpucap::draw(cr, c),
         Kind::Network => network::draw(cr, c),
         Kind::Storage => storage::draw(cr, c),
         Kind::Timer => timer::draw(cr, c),
@@ -375,6 +403,7 @@ pub fn draw(kind: Kind, cr: &cairo::Context, c: &Ctx) {
         Kind::AirQuality => air::draw(cr, c),
         Kind::Github => github::draw(cr, c),
         Kind::Tailscale => tailscale::draw(cr, c),
+        Kind::Recorder => recorder::draw(cr, c),
     }
 }
 
@@ -387,9 +416,11 @@ pub fn click(kind: Kind, x: f64, y: f64, c: &Ctx) -> Option<Action> {
         Kind::System => Some(Action::Launch("org.gnome.SystemMonitor")),
         Kind::Claude => Some(Action::Open("https://claude.ai/settings/usage".into())),
         Kind::Clean => clean::click(x, y, c),
+        Kind::CpuCap => cpucap::click(x, y, c),
         Kind::Network => Some(Action::Launch("org.gnome.SystemMonitor")),
         Kind::Storage => Some(Action::Launch("org.gnome.baobab")),
         Kind::Timer => timer::click(x, y, c),
+        Kind::Recorder => recorder::click(x, y, c),
         Kind::Countdown | Kind::Moon => None,
         Kind::Sun | Kind::AirQuality => weather::click(c),
         Kind::Github => Some(Action::Open(format!("https://github.com/{}", c.hub.data.borrow().github.login))),
@@ -410,6 +441,7 @@ pub fn period(kind: Kind, size: Size, active: bool, item_id: &str, hub: &Hub) ->
         Kind::Moon => Some(3600),
         Kind::NowPlaying => hub.data.borrow().media.as_ref().filter(|m| m.playing).map(|_| if active { 1 } else { 10 }),
         Kind::Timer => hub.timer(item_id).started.map(|_| if active { 1 } else { 10 }),
+        Kind::Recorder => hub.rec().started.map(|_| if active { 1 } else { 5 }),
         _ => None,
     }
 }

@@ -35,11 +35,13 @@ The layout and icon positions live in `~/.config/widgets/layout.json`.
 | Claude      | S, M    | plan usage via Omarchy's `omarchy-agent-usage-claude` |
 | Clean       | S       | space `pc-clean` can free and new startup items; clicking opens PC Clean |
 | Clock       | S, M    | local time; medium shows four cities (pick them in its settings) |
+| CPU Clock   | S       | switch that caps the CPU boost clock (4.0 / 4.4 / 4.8 GHz, pick in settings) so it runs cooler; needs `cpu-cap-apply` + its polkit rule |
 | Countdown   | S       | days until an event you set (Christmas by default) |
 | GitHub      | S, M    | contribution graph and streak via the `gh` CLI |
 | Moon        | S       | phase, illumination, next full moon (computed, no network) |
 | Network     | S, M    | download/upload speed and history |
 | Now Playing | S, M    | any MPRIS player (TIDAL, Spotify, Firefox, mpv…) with controls |
+| Recorder    | S       | click to record computer audio + microphone mixed into one `.m4a` in `~/Music/Recordings` (ffmpeg); choose both, computer only or mic only |
 | Storage     | S, M    | how full each drive is |
 | Sun         | S, M    | sunrise, sunset, the sun's position (Open-Meteo) |
 | System      | S, M    | CPU, GPU (NVML), memory, temperatures |

@@ -26,6 +26,8 @@ case "$cmd" in
   click)     case "${1:-left}" in right) ydotool click 0xC1 ;; *) ydotool click 0xC0 ;; esac ;;
   type)      ydotool type --key-delay 20 -- "$*" ;;
   shot-window)
+    # v2 extension: the window's own pixels, even when covered.
+    if out=$(call CaptureWindow "uint64 $1" 1.0 2>/dev/null); then echo "$out" | str; exit 0; fi
     png=$(call Screenshot | str)
     call ListWindows | str | python3 -c '
 import json,sys,subprocess

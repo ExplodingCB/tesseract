@@ -13,6 +13,7 @@ it into a GNOME 51 desktop with a small set of extras:
 - PC Clean: a GTK4/libadwaita app that frees disk space and reviews what
   starts automatically.
 - A boot splash (`tesseract`, a Plymouth theme).
+- Tesseract terminal branding (`fastfetch` / `neofetch` with the custom Tesseract icon and `Tesseract (Omarchy ...)` OS label).
 - An optional rounded-tile icon theme (Yaru-tiles12).
 - A curated set of GNOME settings and the extensions that go with them.
 - Optional: a Claude Code group (top-bar usage meter, launcher, desktop
@@ -39,7 +40,7 @@ _Placeholder: desktop with widgets, top bar being reordered, PC Clean, boot spla
 ## Install
 
 ```bash
-git clone <this repo> ~/tesseract
+git clone https://github.com/ExplodingCB/tesseract.git ~/tesseract
 cd ~/tesseract
 ./install.sh --dry-run      # prints what it would do, changes nothing
 ./install.sh                # run everything, with prompts
@@ -81,6 +82,7 @@ Your own `~/.config/widgets/layout.json` is never overwritten.
 | `pc-clean` | on | PC Clean engine, app and launcher in `~/.local` |
 | `splash` | on (asks) | Install the `tesseract` Plymouth theme, make it the default, run `limine-mkinitcpio` (no `-R`: Omarchy's Limine setup builds UKIs and has no mkinitcpio presets) |
 | `gnome-settings` | on | Apply `config/gnome/settings.conf` and enable the installed extensions |
+| `branding` | on | Custom Tesseract icon in `~/.config/omarchy/branding/about.txt`, `~/.config/fastfetch/config.jsonc`, and `~/.local/bin/neofetch` wrapper |
 | `omawrite-fix` | off | Build Omawrite with the wheel-scroll fix (below) |
 | `claude-extras` | off | Claude Code group (below) |
 

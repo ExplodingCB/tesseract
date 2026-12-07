@@ -122,6 +122,26 @@ impl TimerState {
     }
 }
 
+/// The audio recorder (one at a time, whichever Recorder widget started it).
+#[derive(Default, Clone)]
+pub struct RecState {
+    pub started: Option<Instant>,
+    /// The finished file from the last recording, if any.
+    pub last: Option<std::path::PathBuf>,
+    pub failed: bool,
+}
+
+/// The CPU boost-clock limit (cpufreq) and the CPU temperature.
+#[derive(Default, Clone, Copy, PartialEq)]
+pub struct CpuCap {
+    /// Highest clock the cores may boost to, and the hardware maximum, MHz.
+    pub limit: u32,
+    pub max: u32,
+    pub temp: Option<f64>,
+    /// A change is being applied.
+    pub busy: bool,
+}
+
 #[derive(Default, Clone)]
 pub struct Claude {
     pub session: Option<(f64, String)>,
@@ -183,6 +203,8 @@ pub struct Data {
     pub air: HashMap<String, Result<Air, ()>>,
     air_at: HashMap<String, Instant>,
     pub timers: HashMap<String, TimerState>,
+    pub rec: RecState,
+    pub cpucap: CpuCap,
     /// Keyed by "city|units"; None while loading, Err on failure.
     pub weather: HashMap<String, Result<Weather, ()>>,
     weather_at: HashMap<String, Instant>,
@@ -204,6 +226,8 @@ pub enum Topic {
     Github,
     Tailscale,
     Timer,
+    Record,
+    CpuCap,
 }
 
 pub struct Hub {
@@ -218,6 +242,7 @@ pub struct Hub {
     clean_at: Cell<Option<Instant>>,
     clean_busy: Cell<bool>,
     clean_active: Cell<bool>,
+    rec_proc: RefCell<Option<gio::Subprocess>>,
 }
 
 impl Hub {
@@ -232,6 +257,7 @@ impl Hub {
             clean_at: Cell::new(None),
             clean_busy: Cell::new(false),
             clean_active: Cell::new(false),
+            rec_proc: RefCell::new(None),
         });
         hub.start();
         hub
@@ -381,6 +407,17 @@ impl Hub {
             }
         });
 
+        // The CPU Clock widget: two sysfs reads every few seconds, only while it is on screen.
+        let hub = self.clone();
+        glib::spawn_future_local(async move {
+            loop {
+                if hub.wants(Kind::CpuCap) {
+                    hub.read_cpucap();
+                }
+                glib::timeout_future(hub.pace(3, 10)).await;
+            }
+        });
+
         // The only clock the Clean widget has: one wake-up every few hours.
         let hub = self.clone();
         glib::spawn_future_local(async move {
@@ -423,6 +460,56 @@ impl Hub {
                 }
                 glib::timeout_future(Duration::from_secs(60)).await;
             }
+        });
+    }
+
+    fn read_cpucap(&self) {
+        static TEMP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        let khz = |f: &str| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpufreq/policy0/{f}")).ok()?.trim().parse::<u32>().ok();
+        let temp = TEMP
+            .get_or_init(cpu_temp_path)
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .map(|t| t / 1000.0);
+        let (limit, max) = (khz("scaling_max_freq").unwrap_or(0) / 1000, khz("cpuinfo_max_freq").unwrap_or(0) / 1000);
+        let new = CpuCap { limit, max, temp, busy: self.data.borrow().cpucap.busy };
+        let changed = {
+            let mut d = self.data.borrow_mut();
+            let changed = d.cpucap != new;
+            d.cpucap = new;
+            changed
+        };
+        if changed {
+            self.changed(Topic::CpuCap);
+        }
+    }
+
+    /// The CPU Clock modes: caps the boost clock at `mhz` (0 lifts the cap) and
+    /// sets the power preference. The root helper is allowed without a password by polkit.
+    pub fn cpucap_set(self: &Rc<Self>, mhz: u32, epp: &'static str) {
+        {
+            let mut d = self.data.borrow_mut();
+            if d.cpucap.busy {
+                return;
+            }
+            d.cpucap.busy = true;
+        }
+        self.changed(Topic::CpuCap);
+        let hub = self.clone();
+        glib::spawn_future_local(async move {
+            let arg = if mhz == 0 { "off".to_string() } else { mhz.to_string() };
+            let _ = gio::spawn_blocking(move || {
+                if epp.is_empty() || mhz == 0 {
+                    run(&["pkexec", "/usr/local/bin/cpu-cap-apply", &arg])
+                } else {
+                    run(&["pkexec", "/usr/local/bin/cpu-cap-apply", &arg, epp])
+                }
+            })
+            .await;
+            hub.data.borrow_mut().cpucap.busy = false;
+            hub.read_cpucap();
+            hub.changed(Topic::CpuCap);
         });
     }
 
@@ -810,6 +897,82 @@ impl Hub {
     pub fn timer_reset(&self, id: &str) {
         self.data.borrow_mut().timers.remove(id);
         self.changed(Topic::Timer);
+    }
+
+    pub fn rec(&self) -> RecState {
+        self.data.borrow().rec.clone()
+    }
+
+    pub fn recordings_dir() -> std::path::PathBuf {
+        glib::user_special_dir(glib::UserDirectory::Music)
+            .unwrap_or_else(|| glib::home_dir().join("Music"))
+            .join("Recordings")
+    }
+
+    /// Start recording, or stop and save. `mode` is "both", "computer" or "mic".
+    /// ffmpeg reads the default microphone and/or the default output's monitor
+    /// (everything you hear) and mixes them into one file.
+    pub fn record_toggle(self: &Rc<Self>, mode: &str) {
+        if let Some(proc) = self.rec_proc.borrow().as_ref() {
+            // SIGINT lets ffmpeg finish the file properly; wait_async then reports it.
+            proc.send_signal(libc::SIGINT);
+            return;
+        }
+        let dir = Self::recordings_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let stamp = glib::DateTime::now_local().ok().and_then(|d| d.format("%Y-%m-%d %H.%M.%S").ok()).map(|s| s.to_string()).unwrap_or_else(|| "recording".into());
+        let path = dir.join(format!("Recording {stamp}.m4a"));
+        let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].map(String::from).to_vec();
+        let (mic, computer) = (mode != "computer", mode != "mic");
+        let mut n = 0;
+        for (on, dev) in [(mic, "@DEFAULT_SOURCE@"), (computer, "@DEFAULT_MONITOR@")] {
+            if on {
+                args.extend(["-f", "pulse", "-i", dev].map(String::from));
+                n += 1;
+            }
+        }
+        if n == 2 {
+            args.extend(["-filter_complex", "amix=inputs=2:duration=longest:normalize=0"].map(String::from));
+        }
+        // Fragmented MP4 stays playable even if the host dies mid-recording.
+        args.extend(["-ac", "2", "-c:a", "aac", "-b:a", "192k", "-movflags", "frag_keyframe+empty_moov"].map(String::from));
+        args.push(path.to_string_lossy().into_owned());
+        let argv: Vec<&std::ffi::OsStr> = std::iter::once("ffmpeg").chain(args.iter().map(|a| a.as_str())).map(std::ffi::OsStr::new).collect();
+        let proc = match gio::Subprocess::newv(&argv, gio::SubprocessFlags::STDERR_PIPE) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("Widgets: record: {e}");
+                self.data.borrow_mut().rec.failed = true;
+                self.changed(Topic::Record);
+                return;
+            }
+        };
+        *self.rec_proc.borrow_mut() = Some(proc.clone());
+        {
+            let mut d = self.data.borrow_mut();
+            d.rec.started = Some(Instant::now());
+            d.rec.failed = false;
+        }
+        self.changed(Topic::Record);
+        let hub = self.clone();
+        proc.clone().wait_async(gio::Cancellable::NONE, move |_| {
+            let ok = path.metadata().map(|m| m.len() > 1024).unwrap_or(false);
+            *hub.rec_proc.borrow_mut() = None;
+            {
+                let mut d = hub.data.borrow_mut();
+                d.rec.started = None;
+                d.rec.failed = !ok;
+                if ok {
+                    d.rec.last = Some(path.clone());
+                }
+            }
+            hub.changed(Topic::Record);
+            if ok && let Some(app) = gio::Application::default() {
+                let n = gio::Notification::new("Recording saved");
+                n.set_body(path.file_name().and_then(|f| f.to_str()));
+                app.send_notification(Some("widgets-recorder"), &n);
+            }
+        });
     }
 }
 

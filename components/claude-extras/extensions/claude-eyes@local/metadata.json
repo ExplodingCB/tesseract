@@ -1,6 +1,6 @@
 {
   "uuid": "claude-eyes@local",
   "name": "Claude Eyes",
-  "description": "Lets local tools request a screenshot of the desktop over D-Bus",
+  "description": "Lets local agent tools see windows and show a glowing agent cursor, without ever taking the user pointer or focus",
   "shell-version": ["50", "51"]
 }

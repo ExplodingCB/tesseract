@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Tesseract convenience wrapper: Arch dropped neofetch; delegate to fastfetch.
+exec fastfetch "$@"

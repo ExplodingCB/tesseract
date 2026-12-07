@@ -24,6 +24,8 @@ claude-extras/bin/claude-sudo
 steps/18-claude-extras\.sh:[0-9]+:.*password in a dialog
 plymouth/tesseract/tesseract\.script:.*password
 widgets/src/data\.rs:[0-9]+:.*password prompt
+widgets/src/data\.rs:[0-9]+:.*without a password by polkit
+widgets/src/widgets/cpucap\.rs:[0-9]+:.*no password: see org\.local\.cpucap\.policy
 claude-browser:[0-9]+:.*Chrome/
 Co-Authored-By
 README\.md:[0-9]+:.*(password|secrets)
