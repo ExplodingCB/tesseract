@@ -16,8 +16,8 @@ it into a GNOME 51 desktop with a small set of extras:
 - Tesseract terminal branding (`fastfetch` / `neofetch` with the custom Tesseract icon and `Tesseract (Omarchy ...)` OS label).
 - An optional rounded-tile icon theme (Yaru-tiles12).
 - A curated set of GNOME settings and the extensions that go with them.
-- Optional: a Claude Code group (top-bar usage meter, launcher, desktop
-  control for AI agents), and a fix for mouse-wheel scrolling in Omawrite.
+- **AI agent desktop control (default on)**: `claude-cu` (`desktop` MCP server for Antigravity, Claude Code, Codex, and Pi), isolated nested Sway agent windows (`desk-input`), signed Firefox **Agent Desktop Bridge** + native host, `desktop-control` skill, `claude-eyes`, `claude-term`, `claude-browser`, `claude-sudo`, plus top-bar `claude-usage` and `claude-launcher`.
+- Optional: a fix for mouse-wheel scrolling in Omawrite.
 
 It is opinionated: it removes GNOME filler apps and some Omarchy units. Every
 change is a separate step you can skip, and `uninstall.md` shows how to undo
@@ -36,6 +36,10 @@ _Placeholder: desktop with widgets, top bar being reordered, PC Clean, boot spla
   extensions.gnome.org).
 - `yay` for the AUR step (Omarchy ships it).
 - Bring the system up to date first: `sudo pacman -Syu`.
+
+## Bootable ISO
+
+Want to flash a USB stick and install Tesseract directly onto another machine? See [`iso/README.md`](iso/README.md) (download split `.iso` releases from GitHub Releases or build from source with `./iso/build.sh`).
 
 ## Install
 
@@ -84,7 +88,7 @@ Your own `~/.config/widgets/layout.json` is never overwritten.
 | `gnome-settings` | on | Apply `config/gnome/settings.conf` and enable the installed extensions |
 | `branding` | on | Custom Tesseract icon in `~/.config/omarchy/branding/about.txt`, `~/.config/fastfetch/config.jsonc`, and `~/.local/bin/neofetch` wrapper |
 | `omawrite-fix` | off | Build Omawrite with the wheel-scroll fix (below) |
-| `claude-extras` | off | Claude Code group (below) |
+| `claude-extras` | on | AI agent desktop control (`claude-cu`, `desktop` MCP, Firefox bridge, `claude-eyes/term/browser/sudo`, top-bar extras) |
 
 Extensions: `appindicatorsupport` and `caffeine` come from pacman (caffeine is
 installed but left disabled), `dash-to-dock` from the AUR, the rest from
@@ -112,21 +116,21 @@ The step clones upstream at the version you have installed, applies the patch,
 builds, and puts the result in `~/.local/bin/omawrite`, which shadows the
 packaged binary (and so hides future pacman updates of it).
 
-## Claude Code extras (optional, off by default)
+## AI agent desktop control (`claude-extras`, default on)
 
+- `claude-cu` + `desktop` MCP server (`components/agent-desktop/`): gives AI agents (`Antigravity`, `Claude Code`, `Codex`, `Pi`) isolated nested Sway windows (`a<N>` with `desk-input`), accessibility-tree control (`u<N>`), and background Firefox tab automation (`t<N>` via the signed Agent Desktop Bridge `.xpi`) without stealing your mouse or keyboard focus, plus the `desktop-control` skill.
 - `claude-usage@local`: top-bar meter for Claude Code session/weekly limits (uses Omarchy's `omarchy-agent-usage-claude`).
 - `claude-launcher@local`: top-bar button that opens Claude Code in a terminal.
-- **Desktop control for AI agents**: `claude-eyes@local` and the helpers
-  `claude-eyes`, `claude-term`, `claude-browser`, `claude-sudo`,
-  `claude-sudo-askpass`.
+- `claude-eyes@local` and the helpers `claude-eyes`, `claude-term`, `claude-browser`, `claude-sudo`, `claude-sudo-askpass`.
 
 **Warning.** These exist so an AI agent can see and operate your computer:
 screenshots, window list, moving the pointer, clicking and typing (ydotool),
 a private browser, and root commands after a password dialog. The
 `claude-eyes` extension lets *any local process* ask for a screenshot of your
-desktop over D-Bus. Install only if you want that, and read the scripts first
-(`components/claude-extras/`). `claude-sudo` asks for your password in a
-dialog the agent cannot read and logs every request to
+desktop over D-Bus. Inspect `components/claude-extras/` and
+`components/agent-desktop/` before enabling if you don't want local agent
+access, or skip with `--skip claude-extras`. `claude-sudo` asks for your
+password in a dialog the agent cannot read and logs every request to
 `~/.cache/claude-sudo.log`.
 
 ## Updating the repo from a live system

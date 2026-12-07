@@ -138,16 +138,20 @@ rm ~/.local/bin/omawrite ~/.local/share/applications/omawrite.desktop
 
 `/usr/bin/omawrite` was never touched, so it takes over again.
 
-## Optional: Claude Code extras (step `claude-extras`)
+## AI agent desktop control (step `claude-extras`)
 
 ```bash
 systemctl --user disable --now ydotool.service     # if you enabled it
 for u in claude-usage@local claude-launcher@local claude-eyes@local; do
     gnome-extensions disable "$u"; rm -rf ~/.local/share/gnome-shell/extensions/"$u"
 done
-rm -f ~/.local/bin/claude-{eyes,term,browser,sudo,sudo-askpass}
+rm -f ~/.local/bin/claude-{cu,eyes,term,browser,sudo,sudo-askpass}
+rm -f ~/.mozilla/native-messaging-hosts/claude_cu.json
+rm -rf ~/.local/share/tesseract/claude-cu ~/.agents/skills/desktop-control ~/.claude/skills/desktop-control
 rm -rf ~/.local/share/claude-browser ~/.cache/claude-sudo.log
 ```
+
+(If you want to remove the `desktop` MCP server registration, edit `~/.gemini/config/mcp_config.json`, `~/.pi/agent/mcp.json`, and `~/.codex/config.toml`.)
 
 ## Packages
 

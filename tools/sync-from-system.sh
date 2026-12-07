@@ -25,6 +25,7 @@ EXT_DIR=${EXT_DIR:-$HOME/.local/share/gnome-shell/extensions}
 BIN_DIR=${BIN_DIR:-$HOME/.local/bin}
 ICON_DIR=${ICON_DIR:-$HOME/.local/share/icons}
 SPLASH_SRC=${SPLASH_SRC:-/usr/share/plymouth/themes/explodingcb}
+CLAUDE_CU_SRC=${CLAUDE_CU_SRC:-$HOME/Work/claude-cu}
 
 EXCLUDES=(--exclude=target/ --exclude=.git/ --exclude='*.bak*' --exclude=__pycache__/ --exclude='*.pyc')
 sync() { # src dst
@@ -91,6 +92,20 @@ if [[ -z $DRY ]]; then
     apply claude-term          "$ROOT/components/claude-extras/bin/claude-term"
     find "$ROOT/components" -name '*.orig' -o -name '*.rej' | xargs -r rm -f
     ((FAILED)) && exit 1
+fi
+
+echo "== claude-cu (agent desktop control)"
+if [[ -d $CLAUDE_CU_SRC ]]; then
+    sync "$CLAUDE_CU_SRC/cu/" "$ROOT/components/agent-desktop/cu/"
+    if [[ -z $DRY ]]; then
+        cp "$CLAUDE_CU_SRC/helper/desk-input.c" \
+           "$CLAUDE_CU_SRC"/helper/*-v1.{c,h,xml} \
+           "$ROOT/components/agent-desktop/helper/"
+        cp "$CLAUDE_CU_SRC"/firefox-dist/agent-desktop-bridge-*.xpi \
+           "$ROOT/components/agent-desktop/firefox-dist/"
+    else
+        echo "  (would refresh helper sources and Firefox xpi)"
+    fi
 fi
 
 [[ -n $DRY ]] && exit 0

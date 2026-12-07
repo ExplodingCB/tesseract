@@ -1,0 +1,15 @@
+# Excluded from the Tesseract x86_64 ISO root image and offline mirror.
+# folio conflicts with GNOME nautilus (both provide org.freedesktop.FileManager1.service).
+folio
+# Keep Firefox + Chromium without shipping Google Chrome
+google-chrome
+# Heavy stock apps stripped to keep Tesseract lean and fast on laptops
+libreoffice-fresh
+kdenlive
+xournalpp
+pinta
+moonlight-qt
+obsidian
+dotnet-runtime
+ruby
+qemu-user-static-binfmt

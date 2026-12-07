@@ -1,0 +1,10 @@
+{
+  "policies": {
+    "ExtensionSettings": {
+      "claude-desktop@explodingcb.com": {
+        "installation_mode": "normal_installed",
+        "install_url": "file:///usr/share/tesseract/claude-cu/firefox-dist/agent-desktop-bridge-1.0.9.xpi"
+      }
+    }
+  }
+}

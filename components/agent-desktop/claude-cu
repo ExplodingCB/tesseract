@@ -1,0 +1,8 @@
+#!/bin/sh
+for d in "$HOME/.local/share/tesseract/claude-cu" "/usr/share/tesseract/claude-cu"; do
+  if [ -d "$d/cu" ]; then
+    PYTHONPATH="$d${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 -m cu "$@"
+  fi
+done
+echo "error: tesseract claude-cu not found" >&2
+exit 1

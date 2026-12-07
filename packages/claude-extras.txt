@@ -1,4 +1,16 @@
-# Runtime dependencies of the optional Claude Code extras.
+# AI agent desktop control (claude-cu + claude-extras).
+sway
+grim
+tesseract
+tesseract-data-eng
+python-pillow
+python-gobject
+at-spi2-core
+wayland
+libxkbcommon
+firefox
+gcc
+pkgconf
 zenity
 libnotify
 ydotool
